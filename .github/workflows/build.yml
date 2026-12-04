@@ -33,10 +33,10 @@ jobs:
 
       - name: Build release APK
         working-directory: vexora-android
-        run: gradle :app:assembleRelease --no-daemon
+        run: gradle :app:assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: vexora-apk
-          path: vexora-android/app/build/outputs/apk/release/*.apk
+          path: vexora-android/app/build/outputs/apk/debug/*.apk
