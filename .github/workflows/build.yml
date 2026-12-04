@@ -39,4 +39,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: vexora-apk
-          path: vexora-android/app/build/outputs/apk/release/app-release.apk
+          path: vexora-android/app/build/outputs/apk/release/*.apk
