@@ -12,8 +12,8 @@ android {
         applicationId = "com.vexora.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.11.0"
+        versionCode = 26
+        versionName = "0.13.0"
 
         // Keep only the native code for 64-bit ARM phones (almost all modern Android phones).
         ndk {
@@ -22,6 +22,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Built with assembleDebug, but optimized like a release: not debuggable and shrunk. Much smoother.
+            isDebuggable = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro")
+        }
         release {
             isMinifyEnabled = false
             // Signed with the debug key so it installs without a separate keystore.

@@ -1,4 +1,5 @@
 package com.vexora.app.data
+import kotlinx.coroutines.flow.first
 
 import android.content.Context
 import androidx.datastore.preferences.core.MutablePreferences
@@ -45,7 +46,15 @@ data class AppSettings(
     val mux: Boolean = false,
     val tlsFragment: Boolean = false,
     val pingTimeoutSec: Int = 3,
-    val autoSwitch: Boolean = false
+    val autoSwitch: Boolean = false,
+    val autoUpdateSubs: Boolean = true,
+    val autoDeleteExpired: Boolean = false,
+    val groupByProtocol: Boolean = true,
+    val autoPing: Boolean = true,
+    val routingMode: String = "global",
+    val customDns: String = "",
+    val stack: String = "system",
+    val fullLog: Boolean = false
 )
 
 private object Keys {
@@ -62,6 +71,14 @@ private object Keys {
     val TLS = booleanPreferencesKey("tls_fragment")
     val PING_TIMEOUT = intPreferencesKey("ping_timeout")
     val AUTO_SWITCH = booleanPreferencesKey("auto_switch")
+    val AUTO_UPDATE = booleanPreferencesKey("auto_update_subs")
+    val AUTO_DELETE = booleanPreferencesKey("auto_delete_expired")
+    val GROUP = booleanPreferencesKey("group_by_protocol")
+    val AUTO_PING = booleanPreferencesKey("auto_ping")
+    val ROUTING = stringPreferencesKey("routing_mode")
+    val CUSTOM_DNS = stringPreferencesKey("custom_dns")
+    val STACK = stringPreferencesKey("stack")
+    val FULL_LOG = booleanPreferencesKey("full_log")
 }
 
 private fun readSettings(p: Preferences) = AppSettings(
@@ -74,7 +91,15 @@ private fun readSettings(p: Preferences) = AppSettings(
     mux = p[Keys.MUX] ?: false,
     tlsFragment = p[Keys.TLS] ?: false,
     pingTimeoutSec = p[Keys.PING_TIMEOUT] ?: 3,
-    autoSwitch = p[Keys.AUTO_SWITCH] ?: false
+    autoSwitch = p[Keys.AUTO_SWITCH] ?: false,
+    autoUpdateSubs = p[Keys.AUTO_UPDATE] ?: true,
+    autoDeleteExpired = p[Keys.AUTO_DELETE] ?: false,
+    groupByProtocol = p[Keys.GROUP] ?: true,
+    autoPing = p[Keys.AUTO_PING] ?: true,
+    routingMode = p[Keys.ROUTING] ?: "global",
+    customDns = p[Keys.CUSTOM_DNS] ?: "",
+    stack = p[Keys.STACK] ?: "system",
+    fullLog = p[Keys.FULL_LOG] ?: false
 )
 
 private fun encodeServers(list: List<ServerConfig>): String {
@@ -152,6 +177,57 @@ private fun MutablePreferences.keepSelection(all: List<ServerConfig>) {
     }
 }
 
+private fun MutablePreferences.writeSettings(s: AppSettings) {
+    this[Keys.DNS] = s.dns
+    this[Keys.MTU] = s.mtu
+    this[Keys.KILL] = s.killSwitch
+    this[Keys.SPLIT] = s.splitTunneling
+    this[Keys.IPV6] = s.ipv6
+    this[Keys.FAKE_DNS] = s.fakeDns
+    this[Keys.MUX] = s.mux
+    this[Keys.TLS] = s.tlsFragment
+    this[Keys.PING_TIMEOUT] = s.pingTimeoutSec
+    this[Keys.AUTO_SWITCH] = s.autoSwitch
+    this[Keys.AUTO_UPDATE] = s.autoUpdateSubs
+    this[Keys.AUTO_DELETE] = s.autoDeleteExpired
+    this[Keys.GROUP] = s.groupByProtocol
+    this[Keys.AUTO_PING] = s.autoPing
+    this[Keys.ROUTING] = s.routingMode
+    this[Keys.CUSTOM_DNS] = s.customDns
+    this[Keys.STACK] = s.stack
+    this[Keys.FULL_LOG] = s.fullLog
+}
+
+private fun settingsToJson(s: AppSettings): JSONObject = JSONObject()
+    .put("dns", s.dns).put("mtu", s.mtu).put("killSwitch", s.killSwitch)
+    .put("splitTunneling", s.splitTunneling).put("ipv6", s.ipv6).put("fakeDns", s.fakeDns)
+    .put("mux", s.mux).put("tlsFragment", s.tlsFragment).put("pingTimeoutSec", s.pingTimeoutSec)
+    .put("autoSwitch", s.autoSwitch).put("autoUpdateSubs", s.autoUpdateSubs)
+    .put("autoDeleteExpired", s.autoDeleteExpired).put("groupByProtocol", s.groupByProtocol)
+    .put("autoPing", s.autoPing).put("routingMode", s.routingMode).put("customDns", s.customDns)
+    .put("stack", s.stack).put("fullLog", s.fullLog)
+
+private fun settingsFromJson(o: JSONObject, d: AppSettings) = AppSettings(
+    dns = o.optString("dns", d.dns),
+    mtu = o.optInt("mtu", d.mtu),
+    killSwitch = o.optBoolean("killSwitch", d.killSwitch),
+    splitTunneling = o.optBoolean("splitTunneling", d.splitTunneling),
+    ipv6 = o.optBoolean("ipv6", d.ipv6),
+    fakeDns = o.optBoolean("fakeDns", d.fakeDns),
+    mux = o.optBoolean("mux", d.mux),
+    tlsFragment = o.optBoolean("tlsFragment", d.tlsFragment),
+    pingTimeoutSec = o.optInt("pingTimeoutSec", d.pingTimeoutSec),
+    autoSwitch = o.optBoolean("autoSwitch", d.autoSwitch),
+    autoUpdateSubs = o.optBoolean("autoUpdateSubs", d.autoUpdateSubs),
+    autoDeleteExpired = o.optBoolean("autoDeleteExpired", d.autoDeleteExpired),
+    groupByProtocol = o.optBoolean("groupByProtocol", d.groupByProtocol),
+    autoPing = o.optBoolean("autoPing", d.autoPing),
+    routingMode = o.optString("routingMode", d.routingMode),
+    customDns = o.optString("customDns", d.customDns),
+    stack = o.optString("stack", d.stack),
+    fullLog = o.optBoolean("fullLog", d.fullLog)
+)
+
 class AppPrefs(private val context: Context) {
 
     val servers: Flow<List<ServerConfig>> =
@@ -220,18 +296,37 @@ class AppPrefs(private val context: Context) {
     }
 
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        context.dataStore.edit { p -> p.writeSettings(transform(readSettings(p))) }
+    }
+
+    /** All servers, subscriptions, the selected server and the settings as one JSON text. */
+    suspend fun exportBackup(): String {
+        val p = context.dataStore.data.first()
+        return JSONObject()
+            .put("version", 1)
+            .put("servers", JSONArray(p[Keys.SERVERS] ?: "[]"))
+            .put("subscriptions", JSONArray(p[Keys.SUBS] ?: "[]"))
+            .put("selected", p[Keys.SELECTED] ?: "")
+            .put("settings", settingsToJson(readSettings(p)))
+            .toString()
+    }
+
+    /** Restores a backup made by [exportBackup]. Returns false if the text is not a valid backup. */
+    suspend fun importBackup(raw: String): Boolean {
+        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return false
+        val serversArr = o.optJSONArray("servers") ?: return false
+        val subsArr = o.optJSONArray("subscriptions") ?: return false
+        val servers = decodeServers(serversArr.toString())
+        val subs = decodeSubs(subsArr.toString())
+        val st = o.optJSONObject("settings")
+        val selected = o.optString("selected")
         context.dataStore.edit { p ->
-            val s = transform(readSettings(p))
-            p[Keys.DNS] = s.dns
-            p[Keys.MTU] = s.mtu
-            p[Keys.KILL] = s.killSwitch
-            p[Keys.SPLIT] = s.splitTunneling
-            p[Keys.IPV6] = s.ipv6
-            p[Keys.FAKE_DNS] = s.fakeDns
-            p[Keys.MUX] = s.mux
-            p[Keys.TLS] = s.tlsFragment
-            p[Keys.PING_TIMEOUT] = s.pingTimeoutSec
-            p[Keys.AUTO_SWITCH] = s.autoSwitch
+            p[Keys.SERVERS] = encodeServers(servers)
+            p[Keys.SUBS] = encodeSubs(subs)
+            if (selected.isNotBlank() && servers.any { it.id == selected }) p[Keys.SELECTED] = selected
+            p.keepSelection(servers)
+            if (st != null) p.writeSettings(settingsFromJson(st, readSettings(p)))
         }
+        return true
     }
 }

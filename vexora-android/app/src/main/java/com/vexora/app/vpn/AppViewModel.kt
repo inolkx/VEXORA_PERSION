@@ -291,17 +291,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!force && now - lastRefresh < 45_000L) return
         lastRefresh = now
         viewModelScope.launch {
-            refreshSubscriptions()
-            val list = prefs.servers.first().filterNot { ServerParser.isInfoNode(it) }
-            runPings(list)
+            val st = settings.filterNotNull().first()
+            if (force || st.autoUpdateSubs) refreshSubscriptions(st)
+            if (force || st.autoPing) {
+                val list = prefs.servers.first().filterNot { ServerParser.isInfoNode(it) }
+                runPings(list)
+            }
         }
     }
 
-    private suspend fun refreshSubscriptions() {
+    /** Reconnects now (used by the logs screen, so a changed log level applies). */
+    fun reconnectNow() {
+        viewModelScope.launch {
+            val state = vpnState.value
+            if (state == VpnState.Connected || state == VpnState.Connecting) reconnectTo(null)
+        }
+    }
+
+    suspend fun exportBackup(): String = prefs.exportBackup()
+
+    fun importBackup(raw: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(prefs.importBackup(raw.trim())) }
+    }
+
+    private suspend fun refreshSubscriptions(st: AppSettings) {
         for (sub in prefs.subscriptions.first()) {
             runCatching {
                 val result = withContext(Dispatchers.IO) { SubscriptionFetcher.fetch(sub.url) }
                 prefs.saveSubscription(sub.url, result, sub.id)
+            }
+        }
+        if (st.autoDeleteExpired) {
+            val nowSec = System.currentTimeMillis() / 1000
+            for (sub in prefs.subscriptions.first()) {
+                if (sub.expire > 0 && nowSec - sub.expire > 30L * 86400) prefs.deleteSubscription(sub.id)
             }
         }
     }

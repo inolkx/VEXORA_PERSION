@@ -32,8 +32,11 @@ class SingBoxEngine(private val context: Context) : VpnEngine {
     }
 
     override suspend fun connect(server: ServerConfig, settings: AppSettings) {
+        CoreLog.trim(context)
         for (attempt in 1..MAX_ATTEMPTS) {
-            val config = SingBoxConfig.build(server, settings, CoreLog.file(context).absolutePath)
+            // If gVisor or mixed does not start, the next attempts use the system stack.
+            val effective = if (attempt >= 2 && settings.stack != "system") settings.copy(stack = "system") else settings
+            val config = SingBoxConfig.build(server, effective, CoreLog.file(context).absolutePath)
             if (config == null) {
                 TraceLog.log(context, "engine: config is null (unsupported or bad link)")
                 VpnStateBus.set(VpnState.EngineUnavailable)

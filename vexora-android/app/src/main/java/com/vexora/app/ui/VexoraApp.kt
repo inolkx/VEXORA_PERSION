@@ -2,10 +2,13 @@ package com.vexora.app.ui
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,6 +39,7 @@ enum class Tab(val labelRes: Int, val icon: ImageVector) {
 @Composable
 fun VexoraApp(viewModel: AppViewModel, onNeedPermission: (Intent) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var showLogs by rememberSaveable { mutableStateOf(false) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize()) {
@@ -59,7 +63,9 @@ fun VexoraApp(viewModel: AppViewModel, onNeedPermission: (Intent) -> Unit) {
                         SettingsScreen(
                             settings = loaded,
                             onUpdate = viewModel::updateSettings,
-                            modifier = Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 92.dp)
+                            viewModel = viewModel,
+                            onOpenLogs = { showLogs = true },
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
@@ -71,5 +77,20 @@ fun VexoraApp(viewModel: AppViewModel, onNeedPermission: (Intent) -> Unit) {
             onSelect = { tab = it },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
+        AnimatedVisibility(
+            visible = showLogs,
+            enter = slideInVertically(tween(320)) { it / 6 } + fadeIn(tween(320)),
+            exit = slideOutVertically(tween(260)) { it / 6 } + fadeOut(tween(220))
+        ) {
+            val loaded = settings
+            if (loaded != null) {
+                LogsScreen(
+                    viewModel = viewModel,
+                    settings = loaded,
+                    onUpdate = viewModel::updateSettings,
+                    onBack = { showLogs = false }
+                )
+            }
+        }
     }
 }

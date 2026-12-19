@@ -1,6 +1,10 @@
 package com.vexora.app.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,31 +29,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vexora.app.R
 import com.vexora.app.data.SpeedProgress
 import com.vexora.app.data.SpeedTester
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun SpeedTestScreen(modifier: Modifier = Modifier) {
     val p by SpeedTester.state.collectAsState()
     val running = p.phase == "ping" || p.phase == "down" || p.phase == "up"
 
-    // The gauge shows the live value: download while downloading, upload while uploading.
+    // The bubble shows the live value: download while downloading, upload while uploading.
     val live = when (p.phase) {
         "down", "up" -> p.mbps
         "done" -> p.downMbps
         else -> 0.0
     }
-    val gauge by animateFloatAsState(
-        targetValue = live.toFloat().coerceIn(0f, 200f),
-        animationSpec = tween(durationMillis = 450),
-        label = "gauge"
+    val fill by animateFloatAsState(
+        targetValue = (live / 100.0).toFloat().coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 600),
+        label = "bubbleFill"
     )
     val phaseLabel = when (p.phase) {
         "ping" -> stringResource(R.string.st_phase_ping)
@@ -69,7 +78,7 @@ fun SpeedTestScreen(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground
         )
-        Gauge(value = gauge, max = 200f, centerText = "%.1f".format(live), unit = phaseLabel)
+        BubbleGauge(fraction = fill, centerText = "%.1f".format(live), unit = phaseLabel)
         if (p.server.isNotBlank()) {
             Text(
                 text = p.server,
@@ -77,7 +86,6 @@ fun SpeedTestScreen(modifier: Modifier = Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             StatCard(stringResource(R.string.st_ping), if (p.pingMs > 0) "${p.pingMs} ms" else "—", Modifier.weight(1f))
             StatCard(stringResource(R.string.st_down), if (p.downMbps > 0) "%.1f Mbps".format(p.downMbps) else "—", Modifier.weight(1f))
@@ -87,17 +95,31 @@ fun SpeedTestScreen(modifier: Modifier = Modifier) {
             Text(if (running) stringResource(R.string.st_testing) else stringResource(R.string.st_start))
         }
         if (p.error) {
-            Text(
-                text = stringResource(R.string.st_fail),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error
-            )
-            if (p.detail.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    text = p.detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = stringResource(R.string.st_fail),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.error
                 )
+                Text(
+                    text = stringResource(R.string.st_fail_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (p.detail.isNotBlank()) {
+                    Text(
+                        text = p.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
         if (p.done) {
@@ -106,54 +128,94 @@ fun SpeedTestScreen(modifier: Modifier = Modifier) {
         Text(
             text = stringResource(R.string.st_note),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
         )
     }
 }
 
+/** A glass bubble that fills with a waving liquid as the speed goes up, with small bubbles rising in it. */
 @Composable
-private fun Gauge(value: Float, max: Float, centerText: String, unit: String) {
+private fun BubbleGauge(fraction: Float, centerText: String, unit: String) {
     val primary = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    Box(modifier = Modifier.size(230.dp), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.size(230.dp)) {
-            val stroke = 16.dp.toPx()
-            val inset = stroke / 2f + 6f
-            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-            val topLeft = Offset(inset, inset)
-            drawArc(
-                color = track,
-                startAngle = 135f,
-                sweepAngle = 270f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
-            val frac = (value / max).coerceIn(0f, 1f)
-            drawArc(
-                color = primary,
-                startAngle = 135f,
-                sweepAngle = 270f * frac,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
+    val glass = MaterialTheme.colorScheme.surfaceVariant
+    val transition = rememberInfiniteTransition(label = "bubble")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+        label = "wavePhase"
+    )
+    val rise by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing)),
+        label = "bubbleRise"
+    )
+    Box(modifier = Modifier.size(250.dp), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.size(250.dp)) {
+            val d = size.minDimension
+            val r = d / 2f
+            val stroke = 5.dp.toPx()
+            val inner = r - stroke
+            val circle = Path().apply { addOval(Rect(center = Offset(r, r), radius = inner)) }
+            drawCircle(color = glass.copy(alpha = 0.35f), radius = inner, center = Offset(r, r))
+            val bottom = r + inner
+            val surfaceY = bottom - 2f * inner * fraction
+            if (fraction > 0.001f) {
+                clipPath(circle) {
+                    drawWave(surfaceY, 7.dp.toPx(), phase, primary.copy(alpha = 0.45f), d, bottom, 1.7f)
+                    drawWave(surfaceY, 9.dp.toPx(), phase, primary.copy(alpha = 0.85f), d, bottom, 0f)
+                    for (i in 0 until 6) {
+                        val t = (rise + i / 6f) % 1f
+                        val bx = r - inner * 0.6f + inner * 1.2f * ((i * 37 % 100) / 100f)
+                        val by = bottom - t * (bottom - surfaceY)
+                        drawCircle(
+                            color = Color.White.copy(alpha = (1f - t) * 0.5f),
+                            radius = (3f + (i % 3) * 2f).dp.toPx(),
+                            center = Offset(bx, by)
+                        )
+                    }
+                }
+            }
+            drawCircle(color = primary.copy(alpha = 0.55f), radius = r - stroke / 2f, center = Offset(r, r), style = Stroke(width = stroke))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = centerText,
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
                 text = unit,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
             )
         }
     }
+}
+
+private fun DrawScope.drawWave(
+    surfaceY: Float,
+    amplitude: Float,
+    phase: Float,
+    color: Color,
+    width: Float,
+    bottom: Float,
+    shift: Float
+) {
+    val path = Path()
+    path.moveTo(0f, bottom)
+    path.lineTo(0f, surfaceY)
+    var x = 0f
+    while (x <= width) {
+        val y = surfaceY + amplitude * sin(x / width * 2f * PI.toFloat() * 1.5f + phase + shift)
+        path.lineTo(x, y)
+        x += 6f
+    }
+    path.lineTo(width, bottom)
+    path.close()
+    drawPath(path, color)
 }
 
 @Composable

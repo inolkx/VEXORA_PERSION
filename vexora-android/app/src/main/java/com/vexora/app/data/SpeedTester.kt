@@ -30,8 +30,9 @@ data class SpeedProgress(
 )
 
 /**
- * Speed test: picks the nearest working server, then measures download and upload with several
- * parallel streams for a fixed time (the first second is ignored). The whole test takes about 12 seconds.
+ * Speed test: pings several public servers at once, uses the nearest one that works (and falls back to the
+ * next one if it does not deliver data), then measures download and upload with parallel streams for a
+ * fixed time, ignoring the first second. A whole test takes about 12 seconds.
  */
 object SpeedTester {
     private class Server(val name: String, val pingUrl: String, val downloadUrl: String, val uploadUrl: String?)
@@ -39,7 +40,7 @@ object SpeedTester {
     private val servers = listOf(
         Server(
             "Cloudflare",
-            "https://speed.cloudflare.com/__down?bytes=0",
+            "https://speed.cloudflare.com/__down?bytes=1",
             "https://speed.cloudflare.com/__down?bytes=100000000",
             "https://speed.cloudflare.com/__up"
         ),
@@ -49,17 +50,16 @@ object SpeedTester {
             "https://speedtest.tele2.net/100MB.zip",
             "https://speedtest.tele2.net/upload.php"
         ),
-        Server(
-            "OVH",
-            "https://proof.ovh.net/files/1Mb.dat",
-            "https://proof.ovh.net/files/100Mb.dat",
-            null
-        )
+        Server("OVH", "https://proof.ovh.net/files/1Mb.dat", "https://proof.ovh.net/files/100Mb.dat", null),
+        Server("Hetzner", "https://speed.hetzner.de/100MB.bin", "https://speed.hetzner.de/100MB.bin", null),
+        Server("CacheFly", "https://cachefly.cachefly.net/10mb.test", "https://cachefly.cachefly.net/100mb.test", null),
+        Server("ThinkBroadband", "https://download.thinkbroadband.com/5MB.zip", "https://download.thinkbroadband.com/100MB.zip", null)
     )
 
     private const val DOWNLOAD_SECONDS = 6
     private const val UPLOAD_SECONDS = 4
     private const val WARMUP_NANOS = 1_000_000_000L
+    private const val NO_DATA_NANOS = 2_500_000_000L
     private const val DOWNLOAD_STREAMS = 4
     private const val UPLOAD_STREAMS = 3
     private const val UPLOAD_CHUNK = 1_000_000
@@ -87,15 +87,25 @@ object SpeedTester {
                 fail("ping: $lastError")
                 return@launch
             }
-            val server = reachable.first().first
-            val pingMs = reachable.first().second ?: 0L
-            _state.value = SpeedProgress(phase = "down", pingMs = pingMs, server = server.name)
 
-            // 2) download
-            val down = measure(DOWNLOAD_STREAMS, DOWNLOAD_SECONDS, { mbps ->
-                _state.value = _state.value.copy(phase = "down", mbps = mbps)
-            }) { deadline, counter -> downloadWork(server.downloadUrl, deadline, counter) }
-            if (down == null) {
+            // 2) download: the nearest server, and if it gives no data, the next ones
+            var chosen: Server? = null
+            var chosenPing = 0L
+            var down = 0.0
+            for ((server, pingMs) in reachable.take(3)) {
+                _state.value = SpeedProgress(phase = "down", pingMs = pingMs ?: 0L, server = server.name)
+                val result = measure(DOWNLOAD_STREAMS, DOWNLOAD_SECONDS, { mbps ->
+                    _state.value = _state.value.copy(phase = "down", mbps = mbps)
+                }) { deadline, counter -> downloadWork(server.downloadUrl, deadline, counter) }
+                if (result != null) {
+                    chosen = server
+                    chosenPing = pingMs ?: 0L
+                    down = result
+                    break
+                }
+            }
+            val server = chosen
+            if (server == null) {
                 fail("download: $lastError")
                 return@launch
             }
@@ -112,7 +122,7 @@ object SpeedTester {
                 }) { deadline, counter -> uploadWork(uploadUrl, deadline, counter) } ?: 0.0
             }
             _state.value = SpeedProgress(
-                phase = "done", pingMs = pingMs, downMbps = down, upMbps = up, server = server.name, done = true
+                phase = "done", pingMs = chosenPing, downMbps = down, upMbps = up, server = server.name, done = true
             )
         }
     }
@@ -123,20 +133,26 @@ object SpeedTester {
 
     /** Warm-up request first (it opens the connection), then the best of three on that connection. */
     private fun ping(server: Server): Long? {
-        if (!head(server.pingUrl)) return null
+        if (!probe(server.pingUrl)) return null
         val samples = mutableListOf<Long>()
         repeat(3) {
             val start = System.nanoTime()
-            if (head(server.pingUrl)) samples.add(((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L))
+            if (probe(server.pingUrl)) samples.add(((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L))
         }
         return samples.minOrNull()
     }
 
-    private fun head(url: String): Boolean = try {
+    /** Asks for the first byte only. If the server ignores that and sends a big file, the body is not read. */
+    private fun probe(url: String): Boolean = try {
         val conn = open(url)
-        conn.requestMethod = "HEAD"
-        val ok = conn.responseCode in 200..399
-        runCatching { conn.inputStream.close() }
+        conn.requestMethod = "GET"
+        conn.setRequestProperty("Range", "bytes=0-0")
+        val ok = conn.responseCode in 200..299
+        if (conn.contentLengthLong in 0L..4096L) {
+            runCatching { conn.inputStream.use { it.readBytes() } }
+        } else {
+            conn.disconnect()
+        }
         ok
     } catch (e: Exception) {
         lastError = describe(e)
@@ -145,7 +161,7 @@ object SpeedTester {
 
     /**
      * Runs [workers] parallel workers until the deadline and returns the average speed in Mbps,
-     * ignoring the first second. [onProgress] gets a smoothed live value.
+     * ignoring the first second. Returns null if no data arrives. [onProgress] gets a smoothed live value.
      */
     private suspend fun measure(
         workers: Int,
@@ -174,6 +190,7 @@ object SpeedTester {
             delay(250)
             val now = System.nanoTime()
             val bytes = counter.get()
+            if (bytes == 0L && now - startNs > NO_DATA_NANOS) return null
             val instant = mbps(bytes - prevBytes, now - prevNs)
             live = if (live == 0.0) instant else live * 0.6 + instant * 0.4
             onProgress(live)

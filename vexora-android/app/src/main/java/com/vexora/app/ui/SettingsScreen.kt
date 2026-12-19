@@ -1,4 +1,36 @@
 package com.vexora.app.ui
+import kotlinx.coroutines.launch
+import com.vexora.app.vpn.AppViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
+import android.widget.Toast
+import android.provider.Settings
+import android.os.PowerManager
+import android.net.Uri
 import com.vexora.app.ui.theme.previewOf
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
@@ -100,21 +132,31 @@ import com.vexora.app.data.TraceLog
 import com.vexora.app.ui.theme.accentColorOf
 import kotlin.math.roundToInt
 
-private enum class SettingsDialog { THEME, LANGUAGE, DNS, MTU, APPS, LOGS }
+private enum class SettingsDialog { THEME, LANGUAGE, ROUTING, DNS, RESOLVERS, MTU, APPS, STACK, RESTORE, PRIVACY }
 
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
+    viewModel: AppViewModel,
+    onOpenLogs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     val theme = UiState.theme
     val accent = UiState.accent
     var language by remember { mutableStateOf(UiPrefs.language(context)) }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
+    var coresOpen by remember { mutableStateOf(false) }
+    var ignoringBattery by remember { mutableStateOf(isIgnoringBattery(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ignoringBattery = isIgnoringBattery(context) }
 
+    val copiedText = stringResource(R.string.set_backup_copied)
+    val onText = stringResource(R.string.set_on)
+    val offText = stringResource(R.string.set_off)
     val themeLabel = when (theme) {
         "light" -> stringResource(R.string.theme_light)
         "navy" -> stringResource(R.string.theme_navy)
@@ -122,6 +164,17 @@ fun SettingsScreen(
         else -> stringResource(R.string.theme_dark)
     }
     val languageLabel = if (language == "en") "English" else "فارسی"
+    val routingLabel = when (settings.routingMode) {
+        "lan" -> stringResource(R.string.route_lan)
+        "ir" -> stringResource(R.string.route_ir)
+        else -> stringResource(R.string.route_global)
+    }
+    val resolversLabel = if (settings.customDns.isBlank()) stringResource(R.string.resolvers_default) else settings.customDns
+    val stackLabel = when (settings.stack) {
+        "gvisor" -> stringResource(R.string.stack_gvisor)
+        "mixed" -> stringResource(R.string.stack_mixed)
+        else -> stringResource(R.string.stack_system)
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().statusBarsPadding(),
@@ -158,12 +211,40 @@ fun SettingsScreen(
             }
         }
 
-        item { SectionHeader(stringResource(R.string.set_connection)) }
+        item { SectionHeader(stringResource(R.string.set_configs)) }
         item {
             SettingsCard {
-                ValueRow(Icons.Default.Dns, stringResource(R.string.set_dns), settings.dns, null) {
-                    dialog = SettingsDialog.DNS
-                }
+                ToggleRow(
+                    icon = Icons.Default.Sync,
+                    title = stringResource(R.string.set_auto_update),
+                    desc = stringResource(R.string.set_auto_update_desc),
+                    checked = settings.autoUpdateSubs,
+                    onChange = { v -> onUpdate { it.copy(autoUpdateSubs = v) } }
+                )
+                RowDivider()
+                ToggleRow(
+                    icon = Icons.Default.DeleteSweep,
+                    title = stringResource(R.string.set_auto_delete),
+                    desc = stringResource(R.string.set_auto_delete_desc),
+                    checked = settings.autoDeleteExpired,
+                    onChange = { v -> onUpdate { it.copy(autoDeleteExpired = v) } }
+                )
+                RowDivider()
+                ToggleRow(
+                    icon = Icons.Default.Category,
+                    title = stringResource(R.string.set_group),
+                    desc = stringResource(R.string.set_group_desc),
+                    checked = settings.groupByProtocol,
+                    onChange = { v -> onUpdate { it.copy(groupByProtocol = v) } }
+                )
+                RowDivider()
+                ToggleRow(
+                    icon = Icons.Default.Speed,
+                    title = stringResource(R.string.set_auto_ping),
+                    desc = stringResource(R.string.set_auto_ping_desc),
+                    checked = settings.autoPing,
+                    onChange = { v -> onUpdate { it.copy(autoPing = v) } }
+                )
                 RowDivider()
                 SliderRow(
                     icon = Icons.Default.Timer,
@@ -175,48 +256,20 @@ fun SettingsScreen(
             }
         }
 
-        item { SectionHeader(stringResource(R.string.set_network)) }
+        item { SectionHeader(stringResource(R.string.set_connection)) }
         item {
             SettingsCard {
-                ToggleRow(
-                    icon = Icons.Default.Hub,
-                    title = stringResource(R.string.set_mux),
-                    desc = stringResource(R.string.set_mux_desc),
-                    checked = settings.mux,
-                    onChange = { v -> onUpdate { it.copy(mux = v) } }
-                )
+                ValueRow(Icons.Default.CallSplit, stringResource(R.string.set_routing), routingLabel, null) {
+                    dialog = SettingsDialog.ROUTING
+                }
                 RowDivider()
-                ToggleRow(
-                    icon = Icons.Default.Refresh,
-                    title = stringResource(R.string.set_auto_switch),
-                    desc = stringResource(R.string.set_auto_switch_desc),
-                    checked = settings.autoSwitch,
-                    onChange = { v -> onUpdate { it.copy(autoSwitch = v) } }
-                )
+                ValueRow(Icons.Default.Dns, stringResource(R.string.set_dns), settings.dns, null) {
+                    dialog = SettingsDialog.DNS
+                }
                 RowDivider()
-                ToggleRow(
-                    icon = Icons.Default.Public,
-                    title = stringResource(R.string.set_ipv6),
-                    desc = stringResource(R.string.set_ipv6_desc),
-                    checked = settings.ipv6,
-                    onChange = { v -> onUpdate { it.copy(ipv6 = v) } }
-                )
-                RowDivider()
-                ToggleRow(
-                    icon = Icons.Default.Lock,
-                    title = stringResource(R.string.set_kill_switch),
-                    desc = stringResource(R.string.set_kill_switch_desc),
-                    checked = settings.killSwitch,
-                    onChange = { v -> onUpdate { it.copy(killSwitch = v) } }
-                )
-                RowDivider()
-                ToggleRow(
-                    icon = Icons.Default.Speed,
-                    title = stringResource(R.string.set_fake_dns),
-                    desc = stringResource(R.string.set_fake_dns_desc),
-                    checked = settings.fakeDns,
-                    onChange = { v -> onUpdate { it.copy(fakeDns = v) } }
-                )
+                ValueRow(Icons.Default.Language, stringResource(R.string.set_resolvers), resolversLabel, null) {
+                    dialog = SettingsDialog.RESOLVERS
+                }
                 RowDivider()
                 ToggleRow(
                     icon = Icons.Default.Apps,
@@ -226,16 +279,27 @@ fun SettingsScreen(
                     onChange = { v -> onUpdate { it.copy(splitTunneling = v) } }
                 )
                 RowDivider()
-                ValueRow(Icons.Default.Tune, stringResource(R.string.set_mtu), settings.mtu.toString(), null) {
-                    dialog = SettingsDialog.MTU
-                }
-                RowDivider()
                 ValueRow(
                     Icons.Default.Apps,
                     stringResource(R.string.set_split_apps),
                     stringResource(R.string.set_apps_count, VpnPrefs.apps(context).size),
                     null
                 ) { dialog = SettingsDialog.APPS }
+                RowDivider()
+                ValueRow(
+                    Icons.Default.BatteryChargingFull,
+                    stringResource(R.string.set_battery),
+                    if (ignoringBattery) onText else offText,
+                    stringResource(R.string.set_battery_desc)
+                ) { requestBatteryExemption(context) }
+                RowDivider()
+                ToggleRow(
+                    icon = Icons.Default.Refresh,
+                    title = stringResource(R.string.set_auto_switch),
+                    desc = stringResource(R.string.set_auto_switch_desc),
+                    checked = settings.autoSwitch,
+                    onChange = { v -> onUpdate { it.copy(autoSwitch = v) } }
+                )
             }
         }
 
@@ -247,14 +311,107 @@ fun SettingsScreen(
                     stringResource(R.string.set_logs),
                     null,
                     stringResource(R.string.set_logs_desc)
-                ) { dialog = SettingsDialog.LOGS }
+                ) { onOpenLogs() }
+            }
+        }
+
+        item { SectionHeader(stringResource(R.string.set_antifilter)) }
+        item {
+            SettingsCard {
+                ValueRow(
+                    Icons.Default.Shield,
+                    stringResource(R.string.set_always_on),
+                    null,
+                    stringResource(R.string.set_always_on_desc)
+                ) { openVpnSettings(context) }
+                RowDivider()
+                ToggleRow(
+                    icon = Icons.Default.Lock,
+                    title = stringResource(R.string.set_kill_switch),
+                    desc = stringResource(R.string.set_kill_switch_desc),
+                    checked = settings.killSwitch,
+                    onChange = { v -> onUpdate { it.copy(killSwitch = v) } }
+                )
+                RowDivider()
+                ToggleRow(
+                    icon = Icons.Default.Hub,
+                    title = stringResource(R.string.set_mux),
+                    desc = stringResource(R.string.set_mux_desc),
+                    checked = settings.mux,
+                    onChange = { v -> onUpdate { it.copy(mux = v) } }
+                )
+                RowDivider()
+                ToggleRow(
+                    icon = Icons.Default.Shuffle,
+                    title = stringResource(R.string.set_tls),
+                    desc = stringResource(R.string.set_tls_desc),
+                    checked = settings.tlsFragment,
+                    onChange = { v -> onUpdate { it.copy(tlsFragment = v) } }
+                )
+            }
+        }
+
+        item { SectionHeader(stringResource(R.string.set_advanced)) }
+        item {
+            SettingsCard {
+                ValueRow(Icons.Default.Layers, stringResource(R.string.set_stack), stackLabel, null) {
+                    dialog = SettingsDialog.STACK
+                }
+                RowDivider()
+                ValueRow(Icons.Default.Tune, stringResource(R.string.set_mtu), settings.mtu.toString(), null) {
+                    dialog = SettingsDialog.MTU
+                }
+                RowDivider()
+                ToggleRow(
+                    icon = Icons.Default.Bolt,
+                    title = stringResource(R.string.set_fake_dns),
+                    desc = stringResource(R.string.set_fake_dns_desc),
+                    checked = settings.fakeDns,
+                    onChange = { v -> onUpdate { it.copy(fakeDns = v) } }
+                )
+                RowDivider()
+                ToggleRow(
+                    icon = Icons.Default.Public,
+                    title = stringResource(R.string.set_ipv6),
+                    desc = stringResource(R.string.set_ipv6_desc),
+                    checked = settings.ipv6,
+                    onChange = { v -> onUpdate { it.copy(ipv6 = v) } }
+                )
+            }
+        }
+
+        item { SectionHeader(stringResource(R.string.set_backup)) }
+        item {
+            SettingsCard {
+                ValueRow(
+                    Icons.Default.Backup,
+                    stringResource(R.string.set_backup_copy),
+                    null,
+                    stringResource(R.string.set_backup_copy_desc)
+                ) {
+                    scope.launch {
+                        val text = viewModel.exportBackup()
+                        clipboard.setText(AnnotatedString(text))
+                        Toast.makeText(context, copiedText, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                RowDivider()
+                ValueRow(Icons.Default.Restore, stringResource(R.string.set_backup_restore), null, null) {
+                    dialog = SettingsDialog.RESTORE
+                }
             }
         }
 
         item { SectionHeader(stringResource(R.string.set_about)) }
         item {
             SettingsCard {
+                ValueRow(Icons.Default.PrivacyTip, stringResource(R.string.set_privacy), null, null) {
+                    dialog = SettingsDialog.PRIVACY
+                }
+                RowDivider()
                 ValueRow(Icons.Default.Info, stringResource(R.string.app_version), null, null) { }
+                RowDivider()
+                CoresRow(open = coresOpen, onToggle = { coresOpen = !coresOpen })
             }
         }
     }
@@ -281,6 +438,20 @@ fun SettingsScreen(
             },
             onDismiss = { dialog = null }
         )
+        SettingsDialog.ROUTING -> ChoiceDialog(
+            title = stringResource(R.string.set_routing),
+            options = listOf(
+                "global" to stringResource(R.string.route_global),
+                "lan" to stringResource(R.string.route_lan),
+                "ir" to stringResource(R.string.route_ir)
+            ),
+            selected = settings.routingMode,
+            onSelect = { v ->
+                onUpdate { it.copy(routingMode = v) }
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
         SettingsDialog.DNS -> ChoiceDialog(
             title = stringResource(R.string.set_dns),
             options = listOf(
@@ -295,6 +466,29 @@ fun SettingsScreen(
             },
             onDismiss = { dialog = null }
         )
+        SettingsDialog.RESOLVERS -> ResolversDialog(
+            current = settings.customDns,
+            onSave = { v ->
+                onUpdate { it.copy(customDns = v) }
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+        SettingsDialog.STACK -> ChoiceDialog(
+            title = stringResource(R.string.set_stack),
+            options = listOf(
+                "system" to stringResource(R.string.stack_system),
+                "gvisor" to stringResource(R.string.stack_gvisor),
+                "mixed" to stringResource(R.string.stack_mixed)
+            ),
+            selected = settings.stack,
+            onSelect = { v ->
+                onUpdate { it.copy(stack = v) }
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+            note = stringResource(R.string.stack_note)
+        )
         SettingsDialog.MTU -> MtuDialog(
             current = settings.mtu,
             onSave = { v ->
@@ -304,7 +498,12 @@ fun SettingsScreen(
             onDismiss = { dialog = null }
         )
         SettingsDialog.APPS -> AppPickerDialog(onDismiss = { dialog = null })
-        SettingsDialog.LOGS -> LogsDialog(onDismiss = { dialog = null })
+        SettingsDialog.RESTORE -> RestoreDialog(
+            viewModel = viewModel,
+            onDone = { dialog = null },
+            onDismiss = { dialog = null }
+        )
+        SettingsDialog.PRIVACY -> PrivacyDialog(onDismiss = { dialog = null })
         null -> Unit
     }
 }
@@ -354,6 +553,7 @@ private fun ValueRow(
             .fillMaxWidth()
             .pressScale(src)
             .clickable(interactionSource = src, indication = null, onClick = onClick)
+            .pressBubble(src, MaterialTheme.colorScheme.primary)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -472,7 +672,8 @@ private fun ChoiceDialog(
     options: List<Pair<String, String>>,
     selected: String,
     onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    note: String? = null
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -494,6 +695,14 @@ private fun ChoiceDialog(
                         Spacer(Modifier.width(8.dp))
                         Text(label, style = MaterialTheme.typography.bodyLarge)
                     }
+                }
+                if (note != null) {
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
                 }
             }
         }
@@ -526,29 +735,6 @@ private fun MtuDialog(current: Int, onSave: (Int) -> Unit, onDismiss: () -> Unit
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()
             )
-        }
-    )
-}
-
-@Composable
-private fun LogsDialog(onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val content = remember {
-        listOfNotNull(CrashLog.read(context), TraceLog.read(context)).joinToString("\n\n")
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.set_close)) }
-        },
-        title = { Text(stringResource(R.string.set_logs)) },
-        text = {
-            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                Text(
-                    text = if (content.isBlank()) stringResource(R.string.set_no_logs) else content,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
         }
     )
 }
@@ -682,4 +868,164 @@ private fun IconChip(icon: ImageVector) {
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
     }
+}
+
+@Composable
+private fun CoresRow(open: Boolean, onToggle: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val rotation by animateFloatAsState(targetValue = if (open) 180f else 0f, animationSpec = tween(250), label = "coresArrow")
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(interactionSource = src, indication = null, onClick = onToggle)
+                .pressBubble(src, MaterialTheme.colorScheme.primary)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconChip(Icons.Default.Memory)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.set_cores),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = rotation }
+            )
+        }
+        AnimatedVisibility(
+            visible = open,
+            enter = expandVertically(tween(250)) + fadeIn(tween(250)),
+            exit = shrinkVertically(tween(200)) + fadeOut(tween(150))
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(start = 62.dp, end = 14.dp, bottom = 12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "sing-box (libbox)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "1.13.14",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResolversDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current) }
+    val valid = text.all { it.isLetterOrDigit() || it in ".:-, ;" }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = { if (valid) onSave(text.trim()) }, enabled = valid) {
+                Text(stringResource(R.string.set_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onSave("") }) { Text(stringResource(R.string.resolvers_default)) }
+        },
+        title = { Text(stringResource(R.string.set_resolvers)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(stringResource(R.string.resolvers_hint)) },
+                singleLine = true,
+                isError = !valid,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    )
+}
+
+@Composable
+private fun RestoreDialog(viewModel: AppViewModel, onDone: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var text by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    val restoredText = stringResource(R.string.set_backup_restored)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    viewModel.importBackup(text) { ok ->
+                        if (ok) {
+                            Toast.makeText(context, restoredText, Toast.LENGTH_SHORT).show()
+                            onDone()
+                        } else {
+                            error = true
+                        }
+                    }
+                },
+                enabled = text.isNotBlank()
+            ) { Text(stringResource(R.string.set_restore)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { clipboard.getText()?.text?.let { text = it.trim(); error = false } }) {
+                Text(stringResource(R.string.paste))
+            }
+        },
+        title = { Text(stringResource(R.string.set_backup_restore)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it; error = false },
+                label = { Text(stringResource(R.string.set_backup_paste_hint)) },
+                isError = error,
+                supportingText = { if (error) Text(stringResource(R.string.set_backup_invalid)) },
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    )
+}
+
+@Composable
+private fun PrivacyDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.set_close)) } },
+        title = { Text(stringResource(R.string.set_privacy)) },
+        text = {
+            Text(
+                text = stringResource(R.string.privacy_text),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            )
+        }
+    )
+}
+
+private fun isIgnoringBattery(context: Context): Boolean =
+    (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(context.packageName)
+
+/** Asks Android not to stop the app in the background; if it is already allowed, opens the list instead. */
+private fun requestBatteryExemption(context: Context) {
+    val intent = if (isIgnoringBattery(context)) {
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    } else {
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:" + context.packageName))
+    }
+    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/** Opens Android's VPN settings, where Always-on VPN and Block connections without VPN are turned on. */
+private fun openVpnSettings(context: Context) {
+    runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }

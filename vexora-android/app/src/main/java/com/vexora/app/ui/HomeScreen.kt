@@ -1,4 +1,6 @@
 package com.vexora.app.ui
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.Animatable
@@ -97,6 +99,8 @@ fun HomeScreen(
     val selectedId by viewModel.selectedId.collectAsStateWithLifecycle()
     val pings by viewModel.pings.collectAsStateWithLifecycle()
     val pinging by viewModel.pinging.collectAsStateWithLifecycle()
+    val settingsState by viewModel.settings.collectAsStateWithLifecycle()
+    val groupByProtocol = settingsState?.groupByProtocol ?: true
     val selected = servers.firstOrNull { it.id == selectedId }
     val alertSub = subscriptions.firstOrNull { needsAlert(it, System.currentTimeMillis() / 1000) }
     val recommendedId = remember(pings) { pings.entries.filter { it.value != null }.minByOrNull { it.value!! }?.key }
@@ -198,34 +202,53 @@ fun HomeScreen(
             if (servers.isEmpty()) {
                 item { EmptyText(stringResource(R.string.servers_empty)) }
             }
-            groups.forEach { (protocol, list) ->
-                item(key = "group-$protocol") { GroupHeader(protocol = protocol, count = list.size) }
-                items(list, key = { it.id }) { server ->
-                    val testing = server.id in pinging
-                    val ms = pings[server.id]
-                    val label = when {
-                        realDelay != null && connected && server.id == selectedId -> stringResource(R.string.ping_real, realDelay!!)
-                        testing -> testingText
-                        !pings.containsKey(server.id) -> notTestedText
-                        ms == null -> failedText
-                        else -> if (server.id == recommendedId) stringResource(R.string.ping_recommended, ms, stringResource(qualityRes(ms)))
-                                else stringResource(R.string.ping_quality, ms, stringResource(qualityRes(ms)))
-                    }
-                    val color = when {
-                        realDelay != null && connected && server.id == selectedId -> okColor
-                        testing || !pings.containsKey(server.id) -> MaterialTheme.colorScheme.onSurfaceVariant
-                        ms == null -> MaterialTheme.colorScheme.primary
-                        else -> if (ms >= 250) Color(0xFFFFA726) else okColor
-                    }
-                    Box(Modifier.animateItem()) {
-                        ServerRow(
-                            server = server,
-                            selected = server.id == selectedId,
-                            pingLabel = label,
-                            pingColor = color,
-                            onSelect = { viewModel.selectServer(server.id) },
-                            onDelete = { viewModel.deleteServer(server.id) }
-                        )
+            val sections = if (groupByProtocol) groups else listOf("" to servers)
+            sections.forEach { (protocol, list) ->
+                if (protocol.isNotEmpty()) {
+                    item(key = "group-$protocol") { GroupHeader(protocol = protocol, count = list.size) }
+                }
+                item(key = "list-$protocol") {
+                    // All servers of one protocol sit together in one card.
+                    Column(
+                        modifier = Modifier
+                            .animateItem()
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        list.forEach { server ->
+                            key(server.id) {
+                                val testing = server.id in pinging
+                                val ms = pings[server.id]
+                                val label = when {
+                                    realDelay != null && connected && server.id == selectedId ->
+                                        stringResource(R.string.ping_real, realDelay!!)
+                                    testing -> testingText
+                                    !pings.containsKey(server.id) -> notTestedText
+                                    ms == null -> failedText
+                                    else -> if (server.id == recommendedId)
+                                        stringResource(R.string.ping_recommended, ms, stringResource(qualityRes(ms)))
+                                    else stringResource(R.string.ping_quality, ms, stringResource(qualityRes(ms)))
+                                }
+                                val color = when {
+                                    realDelay != null && connected && server.id == selectedId -> okColor
+                                    testing || !pings.containsKey(server.id) -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    ms == null -> MaterialTheme.colorScheme.primary
+                                    else -> if (ms >= 250) Color(0xFFFFA726) else okColor
+                                }
+                                ServerRow(
+                                    server = server,
+                                    selected = server.id == selectedId,
+                                    pingLabel = label,
+                                    pingColor = color,
+                                    showProtocol = !groupByProtocol,
+                                    onSelect = { viewModel.selectServer(server.id) },
+                                    onDelete = { viewModel.deleteServer(server.id) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -535,51 +558,60 @@ private fun ServerRow(
     selected: Boolean,
     pingLabel: String,
     pingColor: Color,
+    showProtocol: Boolean,
     onSelect: () -> Unit,
     onDelete: () -> Unit
 ) {
     val src = remember { MutableInteractionSource() }
     val rowColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
-        animationSpec = tween(300),
+        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+        animationSpec = tween(250),
         label = "row"
     )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(src)
-            .clip(RoundedCornerShape(24.dp))
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(rowColor)
             .clickable(interactionSource = src, indication = null, onClick = onSelect)
-            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .pressBubble(src, MaterialTheme.colorScheme.primary)
+            .padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = server.name,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = server.protocol,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (showProtocol) {
+                Text(
+                    text = server.protocol,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         AnimatedContent(
             targetState = pingLabel,
             transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
             label = "ping"
         ) { text ->
-            Text(text = text, style = MaterialTheme.typography.labelMedium, color = pingColor)
+            Text(text = text, style = MaterialTheme.typography.labelSmall, color = pingColor)
         }
         SelectMark(selected)
-        IconButton(onClick = onDelete) {
+        Box(
+            modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 Icons.Default.Delete,
                 contentDescription = stringResource(R.string.servers_delete),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -668,8 +700,8 @@ private fun SelectMark(selected: Boolean) {
             pulse.animateTo(1f, tween(650))
         }
     }
-    Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.size(32.dp)) {
+    Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.size(28.dp)) {
             val p = pulse.value
             if (selected && p < 0.99f) {
                 drawCircle(

@@ -14,9 +14,13 @@ object SingBoxConfig {
         val outbound = outbound(server) ?: return null
         outbound.put("tag", "proxy")
         if (s.mux) outbound.put("multiplex", JSONObject().put("enabled", true))
+        // TLS fragment only applies to servers that use TLS (not Reality, not Shadowsocks)
+        if (s.tlsFragment) {
+            outbound.optJSONObject("tls")?.let { if (!it.has("reality")) it.put("fragment", true) }
+        }
 
         val dnsServers = JSONArray().put(
-            JSONObject().put("tag", "dns-remote").put("address", "tcp://${s.dns}").put("detour", "proxy")
+            JSONObject().put("tag", "dns-remote").put("address", "tcp://${dnsHost(s)}").put("detour", "proxy")
         )
         val dns = JSONObject().put("servers", dnsServers)
         if (s.fakeDns) {
@@ -31,7 +35,14 @@ object SingBoxConfig {
         }
 
         JSONObject()
-            .put("log", JSONObject().put("level", "warn"))
+            .put(
+                "log",
+                JSONObject()
+                    .put("level", if (s.fullLog) "info" else "warn")
+                    .put("output", logPath)
+                    .put("timestamp", true)
+                    .put("disable_color", true)
+            )
             .put("dns", dns)
             .put(
                 "inbounds",
@@ -45,7 +56,7 @@ object SingBoxConfig {
                         .put("mtu", s.mtu)
                         .put("auto_route", true)
                         .put("route_address", JSONArray().put("0.0.0.0/0"))
-                        .put("stack", "system")
+                        .put("stack", if (s.stack == "gvisor" || s.stack == "mixed") s.stack else "system")
                 )
             )
             .put(
@@ -59,15 +70,31 @@ object SingBoxConfig {
                 JSONObject()
                     .put("auto_detect_interface", true)
                     .put("final", "proxy")
-                    .put(
-                        "rules",
-                        JSONArray()
-                            .put(JSONObject().put("action", "sniff"))
-                            .put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
-                    )
+                    .put("rules", routeRules(s))
             )
             .toString(2)
     }.getOrNull()
+
+    /** The DNS server to use: the first valid custom address, otherwise the chosen provider. */
+    private fun dnsHost(s: AppSettings): String {
+        val custom = s.customDns.split(',', ' ', '\n', ';').map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '.' || c == ':' || c == '-' } }
+        return custom ?: s.dns
+    }
+
+    /** Routing rules by mode: everything through the proxy, or local (and .ir) addresses direct. */
+    private fun routeRules(s: AppSettings): JSONArray {
+        val rules = JSONArray()
+            .put(JSONObject().put("action", "sniff"))
+            .put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
+        if (s.routingMode == "lan" || s.routingMode == "ir") {
+            rules.put(JSONObject().put("ip_is_private", true).put("action", "route").put("outbound", "direct"))
+        }
+        if (s.routingMode == "ir") {
+            rules.put(JSONObject().put("domain_suffix", JSONArray().put(".ir")).put("action", "route").put("outbound", "direct"))
+        }
+        return rules
+    }
 
     private fun outbound(server: ServerConfig): JSONObject? {
         val link = server.link

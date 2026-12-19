@@ -22,6 +22,7 @@ fun accentColorOf(name: String): Color = when (name) {
     "blue" -> Color(0xFF2D7FFF)
     "purple" -> Color(0xFF9B5CFF)
     "yellow" -> Color(0xFFFFC233)
+    "pink" -> Color(0xFFF778B8)
     else -> VexoraRed
 }
 

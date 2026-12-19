@@ -30,7 +30,22 @@ jobs:
 
       - name: Build APK
         working-directory: vexora-android
-        run: gradle :app:assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon 2>&1 | tee "$GITHUB_WORKSPACE/build-output.log"
+
+      - name: Report build errors
+        if: failure()
+        run: |
+          if [ ! -f build-output.log ]; then exit 0; fi
+          {
+            echo "### Build failed – last 200 lines"
+            echo '```'
+            tail -200 build-output.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "(^e: |error:|FAILURE:|What went wrong|Execution failed for task|Caused by:)" build-output.log \
+            | head -10 | while IFS= read -r line; do echo "::error::$line"; done
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
