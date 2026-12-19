@@ -198,13 +198,22 @@ object SingBoxConfig {
         return runCatching {
             val body = link.substringAfter("://").substringBefore('#')
             val configJson = JSONObject(ServerParser.decodeBase64(body))
+            val ipArray = JSONArray().apply { put(configJson.optString("ip", "10.0.0.1/32")) }
+            val dnsArray = JSONArray().apply {
+                val dns = configJson.optJSONArray("dns")
+                if (dns != null) {
+                    for (i in 0 until dns.length()) put(dns.getString(i))
+                } else {
+                    put("8.8.8.8")
+                }
+            }
             JSONObject()
                 .put("type", "wireguard")
                 .put("server", configJson.optString("server", ""))
                 .put("server_port", configJson.optInt("port", 51820))
                 .put("key", configJson.optString("key", ""))
-                .put("ip", JSONArray().put(configJson.optString("ip", "10.0.0.1/32")))
-                .put("dns", JSONArray().putAll(configJson.optJSONArray("dns")?.toString() ?: "[\"8.8.8.8\"]"))
+                .put("ip", ipArray)
+                .put("dns", dnsArray)
                 .put("password", configJson.optString("password", ""))
                 .put("username", configJson.optString("username", ""))
                 .put("persistent_keepalive", configJson.optInt("persistent_keepalive", 25))
