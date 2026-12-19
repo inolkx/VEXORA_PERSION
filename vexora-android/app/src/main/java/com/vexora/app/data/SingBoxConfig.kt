@@ -105,6 +105,7 @@ object SingBoxConfig {
             "ss" -> shadowsocks(link)
             "hy2", "hysteria2" -> hysteria2(link)
             "tuic" -> tuic(link)
+            "wireguard" -> wireguard(link)
             else -> null
         }
     }
@@ -191,6 +192,23 @@ object SingBoxConfig {
                 tls(p["sni"] ?: l.host, p, reality = false)
                     .put("alpn", JSONArray().put(p["alpn"] ?: "h3"))
             )
+    }
+
+    private fun wireguard(link: String): JSONObject? {
+        return runCatching {
+            val body = link.substringAfter("://").substringBefore('#')
+            val configJson = JSONObject(ServerParser.decodeBase64(body))
+            JSONObject()
+                .put("type", "wireguard")
+                .put("server", configJson.optString("server", ""))
+                .put("server_port", configJson.optInt("port", 51820))
+                .put("key", configJson.optString("key", ""))
+                .put("ip", JSONArray().put(configJson.optString("ip", "10.0.0.1/32")))
+                .put("dns", JSONArray().putAll(configJson.optJSONArray("dns")?.toString() ?: "[\"8.8.8.8\"]"))
+                .put("password", configJson.optString("password", ""))
+                .put("username", configJson.optString("username", ""))
+                .put("persistent_keepalive", configJson.optInt("persistent_keepalive", 25))
+        }.getOrNull()
     }
 
     private fun shadowsocks(link: String): JSONObject {
