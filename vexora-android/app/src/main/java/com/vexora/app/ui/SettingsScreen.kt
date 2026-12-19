@@ -874,10 +874,11 @@ private fun IconChip(icon: ImageVector) {
 private fun CoresRow(open: Boolean, onToggle: () -> Unit, core: String, onSelect: (String) -> Unit) {
     val src = remember { MutableInteractionSource() }
     val rotation by animateFloatAsState(targetValue = if (open) 180f else 0f, animationSpec = tween(250), label = "coresArrow")
+    data class CoreInfo(val value: String, val label: String, val version: String)
     val cores = listOf(
-        "libbox" to "sing-box (libbox)" to "1.13.14",
-        "ics_openvpn" to "ICS OpenVPN" to "preview",
-        "openvpn" to "OpenVPN" to "preview"
+        CoreInfo("libbox", "sing-box (libbox)", "1.13.14"),
+        CoreInfo("ics_openvpn", "ICS OpenVPN", "preview"),
+        CoreInfo("openvpn", "OpenVPN", "preview")
     )
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -911,18 +912,18 @@ private fun CoresRow(open: Boolean, onToggle: () -> Unit, core: String, onSelect
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 62.dp, end = 14.dp, bottom = 12.dp)
             ) {
-                cores.forEach { (value, label, version) ->
+                cores.forEach { info ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(value) }
+                            .clickable { onSelect(info.value) }
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(selected = value == core, onClick = null)
+                        RadioButton(selected = info.value == core, onClick = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Text(version, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(info.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(info.version, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
