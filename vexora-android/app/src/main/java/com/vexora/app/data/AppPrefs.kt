@@ -36,6 +36,17 @@ data class Subscription(
     val updatedAt: Long
 )
 
+/** One finished VPN session: which server, when, for how long and how many bytes. */
+data class ConnectionRecord(
+    val id: String,
+    val serverName: String,
+    val protocol: String,
+    val startedAt: Long,
+    val endedAt: Long,
+    val downBytes: Long,
+    val upBytes: Long
+)
+
 data class AppSettings(
     val dns: String = "1.1.1.1",
     val mtu: Int = 1500,
@@ -61,6 +72,7 @@ private object Keys {
     val SERVERS = stringPreferencesKey("servers")
     val SUBS = stringPreferencesKey("subscriptions")
     val SELECTED = stringPreferencesKey("selected")
+    val HISTORY = stringPreferencesKey("history")
     val DNS = stringPreferencesKey("dns")
     val MTU = intPreferencesKey("mtu")
     val KILL = booleanPreferencesKey("kill_switch")
@@ -169,6 +181,42 @@ private fun decodeSubs(raw: String): List<Subscription> {
 private fun hostOf(url: String): String =
     runCatching { java.net.URI(url).host }.getOrNull() ?: url
 
+/** Newest first; only the last [HISTORY_LIMIT] sessions are kept. */
+private const val HISTORY_LIMIT = 50
+
+private fun encodeHistory(list: List<ConnectionRecord>): String {
+    val arr = JSONArray()
+    list.forEach {
+        arr.put(
+            JSONObject()
+                .put("id", it.id)
+                .put("server", it.serverName)
+                .put("protocol", it.protocol)
+                .put("startedAt", it.startedAt)
+                .put("endedAt", it.endedAt)
+                .put("down", it.downBytes)
+                .put("up", it.upBytes)
+        )
+    }
+    return arr.toString()
+}
+
+private fun decodeHistory(raw: String): List<ConnectionRecord> {
+    val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+    return List(arr.length()) { i ->
+        val o = arr.getJSONObject(i)
+        ConnectionRecord(
+            id = o.getString("id"),
+            serverName = o.getString("server"),
+            protocol = o.optString("protocol"),
+            startedAt = o.optLong("startedAt"),
+            endedAt = o.optLong("endedAt"),
+            downBytes = o.optLong("down"),
+            upBytes = o.optLong("up")
+        )
+    }
+}
+
 private fun MutablePreferences.keepSelection(all: List<ServerConfig>) {
     val sel = this[Keys.SELECTED]
     when {
@@ -239,6 +287,22 @@ class AppPrefs(private val context: Context) {
     val selectedId: Flow<String?> = context.dataStore.data.map { it[Keys.SELECTED] }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { readSettings(it) }
+
+    /** Finished VPN sessions, newest first. */
+    val history: Flow<List<ConnectionRecord>> =
+        context.dataStore.data.map { decodeHistory(it[Keys.HISTORY] ?: "[]") }
+
+    /** Appends a finished session and drops anything beyond [HISTORY_LIMIT]. */
+    suspend fun addHistoryRecord(record: ConnectionRecord) {
+        context.dataStore.edit { p ->
+            val all = listOf(record) + decodeHistory(p[Keys.HISTORY] ?: "[]")
+            p[Keys.HISTORY] = encodeHistory(all.take(HISTORY_LIMIT))
+        }
+    }
+
+    suspend fun clearHistory() {
+        context.dataStore.edit { p -> p[Keys.HISTORY] = "[]" }
+    }
 
     suspend fun addServerLink(link: String): Boolean {
         val server = ServerParser.parse(link) ?: return false

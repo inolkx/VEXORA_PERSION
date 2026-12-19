@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.vexora.app.data.AppPrefs
 import com.vexora.app.data.ExpiryAlerts
 import com.vexora.app.data.AppSettings
+import com.vexora.app.data.ConnectionRecord
 import com.vexora.app.data.ServerConfig
 import com.vexora.app.data.ServerParser
 import com.vexora.app.data.Subscription
@@ -55,6 +56,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val selectedId: StateFlow<String?> =
         prefs.selectedId.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Finished VPN sessions, newest first. */
+    val history: StateFlow<List<ConnectionRecord>> =
+        prefs.history.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     // Null until DataStore has loaded, so screens never show default values by mistake.
     val settings: StateFlow<AppSettings?> =
         prefs.settings.map<AppSettings, AppSettings?> { it }
@@ -79,6 +84,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { subscriptions.collect { ExpiryAlerts.check(getApplication(), it) } }
         viewModelScope.launch {
             var wasConnected = false
+            var session: ConnectionRecord? = null
             while (true) {
                 delay(1000)
                 val connected = vpnState.value == VpnState.Connected
@@ -86,12 +92,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     NetSpeed.reset()
                     NetSpeed.delta()
                     _traffic.value = 0L to 0L
+                    // Start recording a session for the history.
+                    val server = servers.value.firstOrNull { it.id == selectedId.value }
+                        ?: servers.value.firstOrNull()
+                    session = ConnectionRecord(
+                        id = java.util.UUID.randomUUID().toString(),
+                        serverName = server?.name ?: "?",
+                        protocol = server?.protocol ?: "",
+                        startedAt = System.currentTimeMillis(),
+                        endedAt = 0L,
+                        downBytes = 0L,
+                        upBytes = 0L
+                    )
                 }
                 if (connected) {
                     NetSpeed.delta()?.let { (down, up) ->
                         val cur = _traffic.value
                         _traffic.value = (cur.first + down) to (cur.second + up)
                     }
+                }
+                if (!connected && wasConnected) {
+                    // Save the finished session with its traffic totals.
+                    session?.let { started ->
+                        val (down, up) = _traffic.value
+                        prefs.addHistoryRecord(
+                            started.copy(
+                                endedAt = System.currentTimeMillis(),
+                                downBytes = down,
+                                upBytes = up
+                            )
+                        )
+                    }
+                    session = null
                 }
                 wasConnected = connected
             }
@@ -246,6 +278,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteServer(id: String) {
         viewModelScope.launch { prefs.deleteServer(id) }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch { prefs.clearHistory() }
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {

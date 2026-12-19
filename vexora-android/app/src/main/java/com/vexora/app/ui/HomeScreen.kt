@@ -60,6 +60,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -80,6 +81,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vexora.app.R
+import com.vexora.app.data.ConnectionRecord
 import com.vexora.app.data.ServerConfig
 import com.vexora.app.data.Subscription
 import com.vexora.app.vpn.AppViewModel
@@ -100,6 +102,7 @@ fun HomeScreen(
     val pings by viewModel.pings.collectAsStateWithLifecycle()
     val pinging by viewModel.pinging.collectAsStateWithLifecycle()
     val settingsState by viewModel.settings.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
     val groupByProtocol = settingsState?.groupByProtocol ?: true
     val selected = servers.firstOrNull { it.id == selectedId }
     val alertSub = subscriptions.firstOrNull { needsAlert(it, System.currentTimeMillis() / 1000) }
@@ -252,6 +255,11 @@ fun HomeScreen(
                     }
                 }
             }
+            item(key = "history") {
+                Box(Modifier.animateItem()) {
+                    HistorySection(records = history, onClear = viewModel::clearHistory)
+                }
+            }
         }
         FloatingActionButton(
             onClick = { showSheet = true },
@@ -309,6 +317,90 @@ private fun SpeedItem(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+/** Recent VPN sessions: server, start time, duration and traffic. Newest first. */
+@Composable
+private fun HistorySection(records: List<ConnectionRecord>, onClear: () -> Unit) {
+    val shown = remember(records) { records.take(10) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SectionTitle(stringResource(R.string.stats_history_title))
+            if (records.isNotEmpty()) {
+                TextButton(onClick = onClear) {
+                    Text(
+                        text = stringResource(R.string.history_clear),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        if (shown.isEmpty()) {
+            EmptyText(stringResource(R.string.stats_history_empty))
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                shown.forEach { rec -> HistoryRow(rec) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryRow(rec: ConnectionRecord) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = rec.serverName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${timeText(rec.startedAt)} · ${durationText((rec.endedAt - rec.startedAt).coerceAtLeast(0))}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (rec.protocol.isNotEmpty()) {
+            Text(
+                text = rec.protocol.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = "↓ ${bytesText(rec.downBytes)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "↑ ${bytesText(rec.upBytes)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

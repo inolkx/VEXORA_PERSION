@@ -45,6 +45,7 @@
     <string name="stats_device_note">این اعداد کل ترافیک دستگاه از زمان روشن شدن است. آمار اختصاصی VPN پس از فعال شدن موتور نمایش داده می‌شود.</string>
     <string name="stats_history_title">تاریخچه اتصال‌ها</string>
     <string name="stats_history_empty">هنوز اتصالی ثبت نشده است.</string>
+    <string name="history_clear">پاک کردن</string>
     <string name="settings_note">تغییرات ذخیره می‌شوند و پس از فعال شدن موتور اتصال اعمال خواهند شد.</string>
     <string name="settings_dns">DNS</string>
     <string name="settings_mtu">MTU</string>

@@ -45,6 +45,7 @@
     <string name="stats_device_note">These numbers are the device\'s total traffic since boot. VPN-specific stats appear once the engine is active.</string>
     <string name="stats_history_title">Connection history</string>
     <string name="stats_history_empty">No connections recorded yet.</string>
+    <string name="history_clear">Clear</string>
     <string name="settings_note">Changes are saved and applied once the engine is active.</string>
     <string name="settings_dns">DNS</string>
     <string name="settings_mtu">MTU</string>
