@@ -1,0 +1,20 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local configuration
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+captures/
+
+# Native core (downloaded by CI, ~92 MB)
+app/libs/*.aar
+*.aar
+
+# Legacy upload flow (source now lives in vexora-android/)
+project.zip
