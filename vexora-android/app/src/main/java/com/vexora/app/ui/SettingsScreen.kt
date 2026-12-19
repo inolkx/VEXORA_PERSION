@@ -411,7 +411,7 @@ fun SettingsScreen(
                 RowDivider()
                 ValueRow(Icons.Default.Info, stringResource(R.string.app_version), null, null) { }
                 RowDivider()
-                CoresRow(open = coresOpen, onToggle = { coresOpen = !coresOpen })
+                CoresRow(open = coresOpen, onToggle = { coresOpen = !coresOpen }, core = settings.core, onSelect = { v -> onUpdate { it.copy(core = v) } })
             }
         }
     }
@@ -871,9 +871,14 @@ private fun IconChip(icon: ImageVector) {
 }
 
 @Composable
-private fun CoresRow(open: Boolean, onToggle: () -> Unit) {
+private fun CoresRow(open: Boolean, onToggle: () -> Unit, core: String, onSelect: (String) -> Unit) {
     val src = remember { MutableInteractionSource() }
     val rotation by animateFloatAsState(targetValue = if (open) 180f else 0f, animationSpec = tween(250), label = "coresArrow")
+    val cores = listOf(
+        "libbox" to "sing-box (libbox)" to "1.13.14",
+        "ics_openvpn" to "ICS OpenVPN" to "preview",
+        "openvpn" to "OpenVPN" to "preview"
+    )
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -906,18 +911,19 @@ private fun CoresRow(open: Boolean, onToggle: () -> Unit) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 62.dp, end = 14.dp, bottom = 12.dp)
             ) {
-                Row(Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "sing-box (libbox)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "1.13.14",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                cores.forEach { (value, label, version) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(value) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = value == core, onClick = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(version, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }

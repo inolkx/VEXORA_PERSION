@@ -65,7 +65,8 @@ data class AppSettings(
     val routingMode: String = "global",
     val customDns: String = "",
     val stack: String = "system",
-    val fullLog: Boolean = false
+    val fullLog: Boolean = false,
+    val core: String = "libbox"
 )
 
 private object Keys {
@@ -91,6 +92,7 @@ private object Keys {
     val CUSTOM_DNS = stringPreferencesKey("custom_dns")
     val STACK = stringPreferencesKey("stack")
     val FULL_LOG = booleanPreferencesKey("full_log")
+    val CORE = stringPreferencesKey("core")
 }
 
 private fun readSettings(p: Preferences) = AppSettings(
@@ -111,7 +113,8 @@ private fun readSettings(p: Preferences) = AppSettings(
     routingMode = p[Keys.ROUTING] ?: "global",
     customDns = p[Keys.CUSTOM_DNS] ?: "",
     stack = p[Keys.STACK] ?: "system",
-    fullLog = p[Keys.FULL_LOG] ?: false
+    fullLog = p[Keys.FULL_LOG] ?: false,
+    core = p[Keys.CORE] ?: "libbox"
 )
 
 private fun encodeServers(list: List<ServerConfig>): String {
@@ -244,6 +247,7 @@ private fun MutablePreferences.writeSettings(s: AppSettings) {
     this[Keys.CUSTOM_DNS] = s.customDns
     this[Keys.STACK] = s.stack
     this[Keys.FULL_LOG] = s.fullLog
+    this[Keys.CORE] = s.core
 }
 
 private fun settingsToJson(s: AppSettings): JSONObject = JSONObject()
@@ -253,7 +257,7 @@ private fun settingsToJson(s: AppSettings): JSONObject = JSONObject()
     .put("autoSwitch", s.autoSwitch).put("autoUpdateSubs", s.autoUpdateSubs)
     .put("autoDeleteExpired", s.autoDeleteExpired).put("groupByProtocol", s.groupByProtocol)
     .put("autoPing", s.autoPing).put("routingMode", s.routingMode).put("customDns", s.customDns)
-    .put("stack", s.stack).put("fullLog", s.fullLog)
+    .put("stack", s.stack).put("fullLog", s.fullLog).put("core", s.core)
 
 private fun settingsFromJson(o: JSONObject, d: AppSettings) = AppSettings(
     dns = o.optString("dns", d.dns),
@@ -273,7 +277,8 @@ private fun settingsFromJson(o: JSONObject, d: AppSettings) = AppSettings(
     routingMode = o.optString("routingMode", d.routingMode),
     customDns = o.optString("customDns", d.customDns),
     stack = o.optString("stack", d.stack),
-    fullLog = o.optBoolean("fullLog", d.fullLog)
+    fullLog = o.optBoolean("fullLog", d.fullLog),
+    core = o.optString("core", d.core)
 )
 
 /** Reads and unseals the stored servers. */
