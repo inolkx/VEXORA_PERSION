@@ -9,10 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Get repository files
-        uses: actions/checkout@v4
-
-      - name: Unpack project
-        run: unzip -q project.zip
+        uses: actions/checkout@v7
 
       - name: Download sing-box core (libbox)
         run: |
@@ -21,22 +18,22 @@ jobs:
           echo "d8ee7620047e4485199a9cf8db30e67d1497534117f1774a93c0696068b7b012  vexora-android/app/libs/libbox.aar" | sha256sum -c -
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: 8.9
 
-      - name: Build release APK
+      - name: Build APK
         working-directory: vexora-android
         run: gradle :app:assembleDebug --no-daemon
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vexora-apk
           path: vexora-android/app/build/outputs/apk/debug/*.apk
