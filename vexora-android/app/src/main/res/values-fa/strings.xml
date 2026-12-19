@@ -273,6 +273,7 @@
     <string name="core_libbox">sing-box (libbox)</string>
     <string name="core_ics_openvpn">ICS OpenVPN</string>
     <string name="core_openvpn">OpenVPN</string>
+    <string name="cores_auto_note">برنامه خودش دستگاه رو می‌خونه و بهترین هسته‌ای که کار می‌کنه رو انتخاب می‌کنه.</string>
     <string name="privacy_text">VEXORA هیچ اطلاعات شخصی‌ای جمع نمی‌کند و حسابی نمی‌سازد. سرورها، اشتراک‌ها و تنظیمات فقط روی همین گوشی می‌مانند. برنامه فقط این درخواست‌های شبکه را می‌فرستد: دریافت لینک‌های اشتراکی که خودت اضافه کرده‌ای، تست سرعت (سرورهای عمومی Cloudflare و چند سرور دیگر) و یک بررسی اتصال کوچک به Google. ترافیک اینترنت تو فقط از سروری رد می‌شود که خودت انتخاب کرده‌ای.</string>
     <string name="logs_full">لاگ کامل</string>
     <string name="logs_full_desc">همه‌ی اتصال‌ها را ثبت می‌کند. از اتصال بعدی اعمال می‌شود.</string>

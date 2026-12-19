@@ -411,7 +411,7 @@ fun SettingsScreen(
                 RowDivider()
                 ValueRow(Icons.Default.Info, stringResource(R.string.app_version), null, null) { }
                 RowDivider()
-                CoresRow(open = coresOpen, onToggle = { coresOpen = !coresOpen }, core = settings.core, onSelect = { v -> onUpdate { it.copy(core = v) } })
+                CoresRow(open = coresOpen, onToggle = { coresOpen = !coresOpen })
             }
         }
     }
@@ -871,14 +871,14 @@ private fun IconChip(icon: ImageVector) {
 }
 
 @Composable
-private fun CoresRow(open: Boolean, onToggle: () -> Unit, core: String, onSelect: (String) -> Unit) {
+private fun CoresRow(open: Boolean, onToggle: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val rotation by animateFloatAsState(targetValue = if (open) 180f else 0f, animationSpec = tween(250), label = "coresArrow")
-    data class CoreInfo(val value: String, val label: String, val version: String)
+    data class CoreInfo(val label: String, val version: String, val status: String)
     val cores = listOf(
-        CoreInfo("libbox", "sing-box (libbox)", "1.13.14"),
-        CoreInfo("ics_openvpn", "ICS OpenVPN", "preview"),
-        CoreInfo("openvpn", "OpenVPN", "preview")
+        CoreInfo("sing-box (libbox)", "1.13.14", "active"),
+        CoreInfo("ICS OpenVPN", "built-in", "available"),
+        CoreInfo("OpenVPN", "built-in", "available")
     )
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -916,16 +916,25 @@ private fun CoresRow(open: Boolean, onToggle: () -> Unit, core: String, onSelect
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(info.value) }
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(selected = info.value == core, onClick = null)
-                        Spacer(Modifier.width(8.dp))
                         Text(info.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Text(info.version, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            info.status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (info.status == "active") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
+                Text(
+                    text = stringResource(R.string.cores_auto_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
         }
     }

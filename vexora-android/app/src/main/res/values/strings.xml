@@ -273,6 +273,7 @@
     <string name="core_libbox">sing-box (libbox)</string>
     <string name="core_ics_openvpn">ICS OpenVPN</string>
     <string name="core_openvpn">OpenVPN</string>
+    <string name="cores_auto_note">The app reads the device and picks the best working core automatically.</string>
     <string name="privacy_text">VEXORA does not collect personal data and has no accounts. Servers, subscriptions and settings stay on this phone only. The app only makes these network requests: fetching the subscription links you added, the speed test (public Cloudflare and a few other servers) and one small connectivity check to Google. Your internet traffic only goes through the server you chose.</string>
     <string name="logs_full">Full log</string>
     <string name="logs_full_desc">Records every connection. It applies from the next connection.</string>
