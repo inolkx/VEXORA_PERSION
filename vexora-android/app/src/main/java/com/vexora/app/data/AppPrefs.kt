@@ -276,13 +276,31 @@ private fun settingsFromJson(o: JSONObject, d: AppSettings) = AppSettings(
     fullLog = o.optBoolean("fullLog", d.fullLog)
 )
 
+/** Reads and unseals the stored servers. */
+private fun MutablePreferences.readServers(): List<ServerConfig> =
+    decodeServers(SecureStore.unseal(this[Keys.SERVERS] ?: "[]"))
+
+/** Reads and unseals the stored subscriptions. */
+private fun MutablePreferences.readSubs(): List<Subscription> =
+    decodeSubs(SecureStore.unseal(this[Keys.SUBS] ?: "[]"))
+
+/** Seals and stores the servers. */
+private fun MutablePreferences.writeServers(list: List<ServerConfig>) {
+    this[Keys.SERVERS] = SecureStore.seal(encodeServers(list))
+}
+
+/** Seals and stores the subscriptions. */
+private fun MutablePreferences.writeSubs(list: List<Subscription>) {
+    this[Keys.SUBS] = SecureStore.seal(encodeSubs(list))
+}
+
 class AppPrefs(private val context: Context) {
 
     val servers: Flow<List<ServerConfig>> =
-        context.dataStore.data.map { decodeServers(it[Keys.SERVERS] ?: "[]") }
+        context.dataStore.data.map { decodeServers(SecureStore.unseal(it[Keys.SERVERS] ?: "[]")) }
 
     val subscriptions: Flow<List<Subscription>> =
-        context.dataStore.data.map { decodeSubs(it[Keys.SUBS] ?: "[]") }
+        context.dataStore.data.map { decodeSubs(SecureStore.unseal(it[Keys.SUBS] ?: "[]")) }
 
     val selectedId: Flow<String?> = context.dataStore.data.map { it[Keys.SELECTED] }
 
@@ -307,8 +325,8 @@ class AppPrefs(private val context: Context) {
     suspend fun addServerLink(link: String): Boolean {
         val server = ServerParser.parse(link) ?: return false
         context.dataStore.edit { p ->
-            val all = decodeServers(p[Keys.SERVERS] ?: "[]") + server
-            p[Keys.SERVERS] = encodeServers(all)
+            val all = p.readServers() + server
+            p.writeServers(all)
             p.keepSelection(all)
         }
         return true
@@ -328,29 +346,29 @@ class AppPrefs(private val context: Context) {
         )
         val fresh = result.servers.map { it.copy(subscriptionId = id) }
         context.dataStore.edit { p ->
-            val subs = decodeSubs(p[Keys.SUBS] ?: "[]")
-            p[Keys.SUBS] = encodeSubs(
+            val subs = p.readSubs()
+            p.writeSubs(
                 if (subs.any { it.id == id }) subs.map { if (it.id == id) sub else it } else subs + sub
             )
-            val all = decodeServers(p[Keys.SERVERS] ?: "[]").filterNot { it.subscriptionId == id } + fresh
-            p[Keys.SERVERS] = encodeServers(all)
+            val all = p.readServers().filterNot { it.subscriptionId == id } + fresh
+            p.writeServers(all)
             p.keepSelection(all)
         }
     }
 
     suspend fun deleteSubscription(id: String) {
         context.dataStore.edit { p ->
-            p[Keys.SUBS] = encodeSubs(decodeSubs(p[Keys.SUBS] ?: "[]").filterNot { it.id == id })
-            val all = decodeServers(p[Keys.SERVERS] ?: "[]").filterNot { it.subscriptionId == id }
-            p[Keys.SERVERS] = encodeServers(all)
+            p.writeSubs(p.readSubs().filterNot { it.id == id })
+            val all = p.readServers().filterNot { it.subscriptionId == id }
+            p.writeServers(all)
             p.keepSelection(all)
         }
     }
 
     suspend fun deleteServer(id: String) {
         context.dataStore.edit { p ->
-            val all = decodeServers(p[Keys.SERVERS] ?: "[]").filterNot { it.id == id }
-            p[Keys.SERVERS] = encodeServers(all)
+            val all = p.readServers().filterNot { it.id == id }
+            p.writeServers(all)
             p.keepSelection(all)
         }
     }
@@ -366,10 +384,11 @@ class AppPrefs(private val context: Context) {
     /** All servers, subscriptions, the selected server and the settings as one JSON text. */
     suspend fun exportBackup(): String {
         val p = context.dataStore.data.first()
+        // Exports stay plain text on purpose: a backup is meant to be pasted somewhere else.
         return JSONObject()
             .put("version", 1)
-            .put("servers", JSONArray(p[Keys.SERVERS] ?: "[]"))
-            .put("subscriptions", JSONArray(p[Keys.SUBS] ?: "[]"))
+            .put("servers", JSONArray(SecureStore.unseal(p[Keys.SERVERS] ?: "[]")))
+            .put("subscriptions", JSONArray(SecureStore.unseal(p[Keys.SUBS] ?: "[]")))
             .put("selected", p[Keys.SELECTED] ?: "")
             .put("settings", settingsToJson(readSettings(p)))
             .toString()
@@ -385,8 +404,8 @@ class AppPrefs(private val context: Context) {
         val st = o.optJSONObject("settings")
         val selected = o.optString("selected")
         context.dataStore.edit { p ->
-            p[Keys.SERVERS] = encodeServers(servers)
-            p[Keys.SUBS] = encodeSubs(subs)
+            p.writeServers(servers)
+            p.writeSubs(subs)
             if (selected.isNotBlank() && servers.any { it.id == selected }) p[Keys.SELECTED] = selected
             p.keepSelection(servers)
             if (st != null) p.writeSettings(settingsFromJson(st, readSettings(p)))
