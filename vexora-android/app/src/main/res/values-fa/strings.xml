@@ -46,6 +46,9 @@
     <string name="stats_history_title">تاریخچه اتصال‌ها</string>
     <string name="stats_history_empty">هنوز اتصالی ثبت نشده است.</string>
     <string name="history_clear">پاک کردن</string>
+    <string name="scan_qr">اسکن QR</string>
+    <string name="scan_prompt">کد QR را داخل قاب بگیر</string>
+    <string name="scan_camera_denied">برای اسکن به دسترسی دوربین نیاز است</string>
     <string name="settings_note">تغییرات ذخیره می‌شوند و پس از فعال شدن موتور اتصال اعمال خواهند شد.</string>
     <string name="settings_dns">DNS</string>
     <string name="settings_mtu">MTU</string>

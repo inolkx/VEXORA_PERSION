@@ -46,6 +46,9 @@
     <string name="stats_history_title">Connection history</string>
     <string name="stats_history_empty">No connections recorded yet.</string>
     <string name="history_clear">Clear</string>
+    <string name="scan_qr">Scan QR</string>
+    <string name="scan_prompt">Fit the QR code inside the frame</string>
+    <string name="scan_camera_denied">Camera permission is needed to scan QR codes</string>
     <string name="settings_note">Changes are saved and applied once the engine is active.</string>
     <string name="settings_dns">DNS</string>
     <string name="settings_mtu">MTU</string>

@@ -6,7 +6,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +57,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,6 +83,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,7 +96,18 @@ import com.vexora.app.data.ServerConfig
 import com.vexora.app.data.Subscription
 import com.vexora.app.vpn.AppViewModel
 import com.vexora.app.vpn.VpnState
+import com.google.zxing.integration.android.IntentIntegrator
 import kotlin.math.roundToInt
+
+/** The Activity behind this context, unwrapping any ContextWrapper. */
+private fun Context.findActivity(): Activity? {
+    var ctx: Context = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -460,6 +481,40 @@ private fun AddConfigSheet(viewModel: AppViewModel, onDone: () -> Unit) {
     var subInput by rememberSaveable { mutableStateOf("") }
     var subBusy by remember { mutableStateOf(false) }
     var subError by rememberSaveable { mutableStateOf(false) }
+    var camDenied by rememberSaveable { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+
+    // Fills the link field with whatever the camera reads.
+    val scanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val contents = IntentIntegrator.parseActivityResult(result.resultCode, result.data)?.contents
+        if (!contents.isNullOrBlank()) {
+            linkInput = contents.trim()
+            linkInvalid = false
+            camDenied = false
+        }
+    }
+
+    fun startScan() {
+        val host = activity ?: return
+        val intent = IntentIntegrator(host).apply {
+            setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+            setPrompt(context.getString(R.string.scan_prompt))
+            setBeepEnabled(false)
+            setBarcodeImageEnabled(false)
+        }.createScanIntent()
+        scanLauncher.launch(intent)
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            camDenied = false
+            startScan()
+        } else {
+            camDenied = true
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -475,12 +530,17 @@ private fun AddConfigSheet(viewModel: AppViewModel, onDone: () -> Unit) {
         )
         OutlinedTextField(
             value = linkInput,
-            onValueChange = { linkInput = it; linkInvalid = false },
+            onValueChange = { linkInput = it; linkInvalid = false; camDenied = false },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.servers_hint)) },
             singleLine = true,
             isError = linkInvalid,
-            supportingText = { if (linkInvalid) Text(stringResource(R.string.servers_invalid)) }
+            supportingText = {
+                when {
+                    linkInvalid -> Text(stringResource(R.string.servers_invalid))
+                    camDenied -> Text(stringResource(R.string.scan_camera_denied))
+                }
+            }
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             AppOutlinedButton(
@@ -490,6 +550,19 @@ private fun AddConfigSheet(viewModel: AppViewModel, onDone: () -> Unit) {
                 Icon(Icons.Default.ContentPaste, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.paste))
+            }
+            AppOutlinedButton(
+                onClick = {
+                    camDenied = false
+                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                        PackageManager.PERMISSION_GRANTED
+                    if (granted) startScan() else cameraLauncher.launch(Manifest.permission.CAMERA)
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.scan_qr))
             }
             AppButton(
                 onClick = {

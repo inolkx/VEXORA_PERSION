@@ -67,6 +67,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    // QR scanner for pasting server links with the camera.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(files("libs/libbox.aar"))
 }
 
