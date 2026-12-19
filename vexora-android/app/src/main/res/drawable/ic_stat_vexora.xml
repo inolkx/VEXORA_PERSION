@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- VEXORA V, traced from the launcher artwork: sharp tips, near-horizontal
+     top edges, deep valley and a blunt bottom edge. Red where the OS shows
+     colors (Android 11 and older); Android 12+ uses the alpha channel only. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M3,4 L8,4 L12,13.5 L16,4 L21,4 L14.2,20 L9.8,20 Z" />
+        android:fillColor="#FFE0202C"
+        android:pathData="M2.16,5.34 L4.08,4.80 L7.50,4.74 L12.00,12.84 L16.50,4.74 L19.92,4.80 L21.84,5.34 L13.44,19.38 L10.56,19.38 Z" />
 </vector>
