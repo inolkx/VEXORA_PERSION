@@ -8,7 +8,7 @@ import java.util.UUID
 object ServerParser {
     private val protocols = mapOf(
         "vless" to "VLESS", "vmess" to "VMess", "trojan" to "Trojan", "ss" to "Shadowsocks",
-        "hy2" to "Hysteria2", "hysteria2" to "Hysteria2", "tuic" to "TUIC", "wireguard" to "WireGuard"
+        "hy2" to "Hysteria2", "hysteria2" to "Hysteria2", "tuic" to "TUIC"
     )
 
     fun parse(raw: String): ServerConfig? {
